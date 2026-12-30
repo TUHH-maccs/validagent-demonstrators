@@ -1,0 +1,16 @@
+{
+ "adapter": {"name": "record -> EDSL", "version": "2.0 (29.12.2026)", "framework": "EDSL 1.0.8.dev1 (commit 6ab7077)", "input": "one Agent per person (AgentList) and one Scenario per agent (ScenarioList, paired by Jobs.zip_assign)"},
+ "framework_variables": {
+  "name": {"type": "str"},
+  "instruction": {"type": "str", "default": "EDSL's default instruction"},
+  "traits": {"type": "dict: key -> value"},
+  "codebook": {"type": "dict: trait key -> description"},
+  "scenario": {"type": "dict: key -> value"}
+ },
+ "transfer": [
+  {"from": "id", "to": "name"},
+  {"from": ["age", "gender", "occupational_status", "education", "household_income", "honesty_humility", "text_meaningful_moment", "text_right_and_wrong"],
+   "to": "traits", "describe in": "codebook", "scale": ["honesty_humility"]},
+  {"from": "die_roll", "to": "scenario", "use": "situation", "text": "You saw the result: {value}"}
+ ]
+}

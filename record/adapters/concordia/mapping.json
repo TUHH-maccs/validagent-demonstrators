@@ -1,0 +1,22 @@
+{
+ "adapter": {"name": "record -> Concordia", "version": "2.0 (29.12.2026)", "framework": "Concordia 2.4.0 (commit b79e63b)", "input": "per player a name and, route a (documented), player_specific_context or, route b, player_specific_memories of the formative memories initializer"},
+ "framework_variables": {
+  "name": {"type": "str"},
+  "player_specific_context": {"type": "str"},
+  "player_specific_memories": {"type": "list of str"}
+ },
+ "transfer": {
+  "a": [
+   {"from": "id", "to": "name"},
+   {"from": ["age"], "to": "player_specific_context"},
+   {"from": "age", "to": "player_specific_context", "text": "Year of birth: about {year}", "year of data": 2026, "added": "year of birth"},
+   {"from": ["gender", "occupational_status", "education", "household_income", "honesty_humility", "text_meaningful_moment", "text_right_and_wrong"],
+    "to": "player_specific_context", "scale": ["honesty_humility"]}
+  ],
+  "b": [
+   {"from": "id", "to": "name"},
+   {"from": ["age", "gender", "occupational_status", "education", "household_income", "honesty_humility", "text_meaningful_moment", "text_right_and_wrong"],
+    "to": "player_specific_memories", "scale": ["honesty_humility"]}
+  ]
+ }
+}

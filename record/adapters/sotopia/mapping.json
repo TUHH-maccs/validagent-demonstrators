@@ -1,0 +1,29 @@
+{
+ "adapter": {"name": "record -> SOTOPIA", "version": "2.1 (29.12.2026)", "framework": "SOTOPIA 0.1.5 (commit a0aaafb)", "input": "one AgentProfile per person"},
+ "framework_variables": {
+  "first_name": {"type": "str", "required": true},
+  "last_name": {"type": "str", "required": true},
+  "age": {"type": "int", "default": 0},
+  "gender": {"type": "str", "values": ["Man", "Woman", "Nonbinary"], "shown as": {"Man": "male", "Woman": "female", "Nonbinary": "nonbinary"}},
+  "gender_pronoun": {"type": "str"},
+  "occupation": {"type": "str", "shown in lower case": true},
+  "public_info": {"type": "str"},
+  "personality_and_values": {"type": "str"},
+  "secret": {"type": "str"},
+  "big_five": {"type": "str"},
+  "moral_values": {"type": "list of str"},
+  "schwartz_personal_values": {"type": "list of str"},
+  "decision_making_style": {"type": "str"},
+  "mbti": {"type": "str"}
+ },
+ "transfer": [
+  {"from": "id", "to": "first_name"},
+  {"value": "", "to": "last_name"},
+  {"from": "age", "to": "age"},
+  {"from": "gender", "to": "gender", "values": {"Male": "Man", "Female": "Woman"}},
+  {"from": "gender", "to": "gender_pronoun", "values": {"Male": "He/him", "Female": "She/her"}, "added": "pronoun"},
+  {"from": "occupational_status", "to": "occupation"},
+  {"from": ["education", "household_income", "honesty_humility", "text_meaningful_moment", "text_right_and_wrong"], "to": "personality_and_values",
+   "scale": ["honesty_humility"]}
+ ]
+}

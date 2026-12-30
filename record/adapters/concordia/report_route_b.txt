@@ -1,0 +1,29 @@
+Transfer report
+
+Record:    Die-roll human baseline study, free-text subsample
+Version:   prototype
+Licence:   CC BY-NC 4.0
+Reference: prototype; the data set will be published on validagent.org
+Persons:   157
+Adapter:   record -> Concordia, version 2.0 (29.12.2026)
+Framework: Concordia 2.4.0 (commit b79e63b)
+Input:     per player a name and, route a (documented), player_specific_context or, route b, player_specific_memories of the formative memories initializer; route b
+
+Variable                Use            Field in Concordia        Form                  Passed on  Missing  Non-answer  Withheld
+-------------------------------------------------------------------------------------------------------------------------------
+Added: name                            name                      from the identifier         157
+age                     agent          player_specific_memories  with label                  157        0           0         –
+gender                  agent          player_specific_memories  with label                  157        0           0         –
+occupational_status     agent          player_specific_memories  with label                  157        0           0         –
+education               agent          player_specific_memories  with label                  157        0           0         –
+household_income        agent          player_specific_memories  with label                  153        0           4         –
+honesty_humility        agent          player_specific_memories  with label and scale        157        0           0         –
+text_meaningful_moment  agent          player_specific_memories  with question               157        0           0         –
+text_right_and_wrong    agent          player_specific_memories  with question               157        0           0         –
+hexaco_06               documentation  –                         –                             0        –           –       157
+hexaco_12               documentation  –                         –                             0        –           –       157
+hexaco_18               documentation  –                         –                             0        –           –       157
+hexaco_24               documentation  –                         –                             0        –           –       157
+die_roll                situation      –                         –                             0        –           –       157
+reported_roll           comparison     –                         –                             0        –           –       157
+dishonest_report        comparison     –                         –                             0        –           –       157
