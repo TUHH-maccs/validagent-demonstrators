@@ -1,0 +1,156 @@
+---
+title: "Results"
+description: "Turn responses and study metadata into analysis-ready tables."
+---
+
+import ResultsExample from '/snippets/examples/results.mdx';
+
+A `Results` object contains interview records and associated study information. Use it to inspect completion, trace answers to inputs, and select data for analysis. `Results.select()` returns a tabular `Dataset`; it does not rerun the study.
+
+One result record holds all answers from one interview, together with its scenario, agent, and model. A survey with five questions therefore normally produces five answer columns per interview, rather than five rows. This is the object returned by `job.run()`; the same selection and export methods also work with retrieved human responses.
+
+## Attach result metadata
+
+Pass a JSON-compatible `metadata` dictionary when constructing a `Result` to attach collection details or navigation history to an interview. Query these values with `results.select("metadata.*")`. See [Result metadata](/en/latest/result_metadata) for examples and serialization behavior.
+
+## Inspect and compare data
+
+The example below creates four fabricated records so the analysis can run without credentials or model costs. It is a demonstration of data operations, not a research finding.
+
+<ResultsExample />
+
+The counts contain one Clear and one Unclear answer for `short`, and two Clear answers for `explicit`. The filtered Results contains three records. `clarity.csv` retains the record identifier and condition beside each answer.
+
+## Select columns and retain provenance
+
+Use `results.columns` to inspect available columns. The part before the dot tells you where a value came from:
+
+| Column in this example | What it tells you |
+| --- | --- |
+| `answer.clarity` | The answer to the question named `clarity`. |
+| `scenario.condition` | Which message condition was evaluated. |
+| `scenario.record_id` | Which source record the answer belongs to. |
+| `model.model` | Which model generated it. |
+
+`agent.*` selects profile information, `prompt.*` selects recorded prompts, and `"answer.*"` selects all answer columns. Keep the fields needed for your comparison beside the answers—for example, the condition when comparing messages and the model when comparing models.
+
+Randomized surveys expose versioned `randomization.*` provenance in each result,
+including the assignment and unit, realized option and matrix row orders,
+scale directions and seeds, and exposure information. Scale-direction runs
+record `randomization.scale_directions` (`forward` or `reverse`) and the actual
+values shown in `randomization.option_orders`. The
+`randomization.scale_direction_assignment_id` is shared across model variants
+for the same agent/scenario/iteration assignment; the interview-level
+`randomization.assignment_id` remains unique per model interview. Question
+sampling records the realized sample in `randomization.sampled_questions` and
+planned omissions in `randomization.unselected_questions`, separately from
+selected questions left unanswered.
+Randomized surveys also expose `randomization.*` provenance in each result. The versioned record includes an assignment ID and unit, realized option and matrix row orders (when randomized), and available seeds. Question-sampling runs record the eligible sample in `randomization.sampled_questions` and planned omissions in `randomization.unselected_questions`; these are distinct from questions selected but left unanswered. Human responses include the options shown to each respondent and question presentation times. `randomization.exposure_order` is ordered by observed question start times for human responses; for model runs it is answer completion order, which can differ from prompt order when tasks run concurrently. `randomization.not_presented_questions` lists questions known to have been skipped or intentionally omitted; for model runs, a missing exposure event stays unknown when the task status cannot establish whether it was shown. Older Results files return an empty randomization record. Inspect and export these fields with `ep results columns --file results.ep` and `ep results select --file results.ep --column randomization.assignment_id --column randomization.sampled_questions --column randomization.unselected_questions --column randomization.exposure_order`.
+Randomized surveys also expose `randomization.*` provenance in each result. The versioned record includes an assignment ID and unit, realized option and matrix row orders (when randomized), and available seeds. Surveys with question-order blocks record the complete `randomization.planned_question_order`, its named blocks, and block seeds; the assignment ID is shared across models for the same respondent, scenario, and iteration. Human responses include the options shown to each respondent and question presentation times. `randomization.exposure_order` is ordered by observed question start times for human responses; for model runs it is answer completion order, which can differ from prompt order when tasks run concurrently. `randomization.not_presented_questions` lists questions known to have been skipped; for model runs, a missing exposure event stays unknown when the task status cannot establish whether it was shown. Older Results files return an empty randomization record. Inspect and export these fields with `ep results columns --file results.ep` and `ep results select --file results.ep --column randomization.assignment_id --column randomization.planned_question_order --column randomization.exposure_order`.
+
+Human responses include the options shown to each respondent and question
+presentation times. `randomization.exposure_order` is ordered by observed
+question start times for human responses; for model runs it is answer
+completion order, which can differ from prompt order when tasks run
+concurrently. `randomization.not_presented_questions` lists questions known to
+have been skipped or intentionally omitted; for model runs, a missing exposure
+event stays unknown when the task status cannot establish whether it was shown.
+Older Results files return an empty randomization record. Inspect and export
+these fields with:
+
+```bash
+ep results columns --file results.ep
+ep results select --file results.ep \
+  --column randomization.assignment_id \
+  --column randomization.sampled_questions \
+  --column randomization.unselected_questions \
+  --column randomization.scale_directions \
+  --column randomization.option_orders \
+  --column randomization.scale_direction_assignment_id \
+  --column randomization.exposure_order
+```
+Inspect prompts and raw responses when diagnosing validation failures. Report missing or failed interviews alongside completed observations; a completed process does not guarantee that every planned observation is present.
+
+## Filter, export, and reshape
+
+Filter a Results object before selecting columns when you need to preserve its study context. Use a Dataset or pandas DataFrame for grouping and reshaping. Export to CSV with `results.select(...).to_csv("answers.csv")` or use the [CLI Guide](/en/latest/cli) for bounded previews and file exports.
+
+Use [Dataset](/en/latest/dataset) for tabular transformations. Put record identifiers and treatment labels in scenarios before execution; they remain available in results even if they are not inserted into question text. [Human validation](/en/latest/research/human_validation#match-predictions-to-reviewed-labels) demonstrates matching external labels by record identifier and checking for duplicate matches.
+
+## Human responses and saved work
+
+Human responses can be retrieved through [Humanize](/en/latest/humanize). Keep collection source and study identifiers when comparing human and simulated data. Save full Results objects as well as analysis tables when you need prompts, settings, and cache information later; see [Saving objects](/en/latest/guides/saving_objects).
+
+<span id="result-class" />
+
+## Common methods
+
+| Call | Arguments and result |
+| --- | --- |
+| `results.columns` | List available column names, including their namespaces. |
+| `results.select("answer.clarity", "scenario.condition")` | Return a Dataset of the named columns. Pass each column separately; `"answer.*"` selects all answers. |
+| `results.filter("clarity == 'Clear'")` | Return Results containing only interviews matching the expression. Use qualified names when a name occurs in more than one namespace. |
+| `results.sort_by("scenario.record_id", reverse=False)` | Return Results sorted by one or more columns; `reverse=True` gives descending order. |
+| `results.save("results.ep")` / `Results.load("results.ep")` | Save and restore the complete Results object, including study metadata. |
+
+Using the four fabricated records above:
+
+```python
+results.filter("clarity == 'Clear'").select(
+    "scenario.record_id", "scenario.condition", "answer.clarity"
+)
+# In a notebook, the last expression displays the three matching rows.
+# In a script, append .print() to display the selected table.
+```
+
+For export, select the columns you want to share:
+
+```python
+table = results.select("scenario.record_id", "answer.clarity")
+table.to_csv("answers.csv")
+# Optional: table.to_pandas() for DataFrame operations.
+# Optional: results.select("answer.clarity").to_list() for a Python list.
+```
+
+See [Dataset methods](/en/latest/dataset#common-methods) for display, conversion, and further table transformations.
+
+## Derive answers and summarize groups
+
+`mutate()` returns Results with an additional answer column. It does not rerun the model:
+
+```python
+scored = results.mutate("is_clear = clarity == 'Clear'")
+scored.select("scenario.record_id", "answer.is_clear")
+# Count combinations without converting to pandas:
+results.tally("scenario.condition", "answer.clarity")
+```
+
+`results.rename("clarity", "message_clarity")` returns Results with the answer column renamed. `sample(n=2, seed="review")` and `shuffle(seed="review")` return new Results collections; sampling is without replacement by default. `results.bucket_by("scenario.condition")` returns a dictionary mapping group-key tuples to lists of Result records. `results.sql(query)` runs a query over a table named `self`; `remove_prefix=False` retains qualified column names, which need quoting in SQL.
+
+## Inspect individual interviews
+
+Indexing Results or calling `first()` gives a single `Result`:
+
+```python
+interview = results.first()
+interview.get_answer("clarity")
+# Equivalent list-oriented access across interviews: results.get_answers("clarity")
+interview.q_and_a()
+```
+
+| Method | Use |
+| --- | --- |
+| `interview.get_question_names()` | List the questions recorded for the interview. |
+| `interview.get_question_text("clarity")`, `get_question_type("clarity")`, `get_question_options("clarity")` | Inspect question definitions associated with an answer. |
+| `interview.get_value("scenario", "record_id")` | Read a value from a particular namespace. |
+| `interview.transcript()` / `results.transcripts()` | Display question-and-answer transcripts for one or several interviews. |
+| `interview.score_with_answer_key({"clarity": "Clear"})` | Return per-question correctness scores against an explicit reference key. |
+| `interview.score(scoring_function)` | Apply a Python scoring function whose parameter names correspond to fields in the record. |
+
+## Long tables, new inputs, and cache inspection
+
+`results.long(scenario_fields=["record_id", "condition"])` returns a ScenarioList with one row per interview-question pair. `results.q_and_a(include_scenario=True)` returns question text, answers, comments, and scenario fields for reading or further analysis. `results.agent_answers_by_question()` returns a dictionary grouped by agent.
+
+To use responses as inputs to another study, select the fields first: `results.select("scenario.record_id", "answer.clarity").to_scenario_list()`. Use `to_agent_list()` instead when the selected fields should become respondent traits. See [table exports](/en/latest/dataset#export-and-convert-tables) for files and DataFrames.
+
+Inspect `results.select("cache_used.*")` for reuse indicators and `results.cache` for retained cache entries. `results.relevant_cache(cache)` returns the entries in a supplied Cache referenced by these Results. `results.show_exceptions()` displays recorded interview exceptions, when available; `traceback=True` includes traceback details. A saved Results object may not include all execution history.

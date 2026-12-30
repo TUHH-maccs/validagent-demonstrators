@@ -1,0 +1,408 @@
+"""Shared helpers for the EDSL CLI."""
+
+from __future__ import annotations
+
+import gzip
+import json
+import os
+import secrets
+import sys
+import zipfile
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator, Optional
+
+
+EXIT_OK = 0
+EXIT_ERROR = 1
+EXIT_USAGE = 2
+EXIT_NOT_FOUND = 3
+EXIT_AUTH = 4
+EXIT_VALIDATION = 5
+EXIT_REMOTE = 6
+
+
+def output(data: dict, warnings: Optional[list] = None) -> None:
+    """Write a success envelope to stdout."""
+    envelope = {"status": "ok", "data": data, "warnings": warnings or []}
+    json.dump(envelope, sys.stdout, indent=2, default=str)
+    sys.stdout.write("\n")
+
+
+def error(
+    code: str,
+    message: str,
+    suggestion: str = "",
+    exit_code: int = EXIT_ERROR,
+    details: Optional[list] = None,
+) -> None:
+    """Write an error envelope to stdout and exit."""
+    err = {"code": code, "message": message}
+    if suggestion:
+        err["suggestion"] = suggestion
+    if details:
+        err["details"] = details
+    envelope = {"status": "error", "error": err}
+    json.dump(envelope, sys.stdout, indent=2, default=str)
+    sys.stdout.write("\n")
+    raise SystemExit(exit_code)
+
+
+def prepare_private_file(path) -> Path:
+    """Create ``path`` empty, readable and writable by its owner only.
+
+    For files holding sensitive data -- respondent links, logged event payloads.
+    Call it before writing: a writer that then opens the file in the usual way
+    truncates it without changing its permissions, so the data is never readable by
+    other users, not even for a moment.
+
+    Created with mode 0o600 from the start, and chmodded as well, because an
+    existing file keeps its old mode when it is opened. On Windows only the
+    read-only flag exists, so this changes nothing there.
+    """
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.close(fd)
+    try:
+        target.chmod(0o600)
+    except OSError:
+        pass
+    return target
+
+
+@contextmanager
+def private_output(path) -> Iterator[Path]:
+    """Write a sensitive file in full, or not at all.
+
+    Yields the path of a private temporary file beside ``path`` for the caller to
+    write to, however it writes. Once the block finishes, the temporary file replaces
+    ``path``, keeping its owner-only permissions. If the block raises, the temporary
+    file is deleted and ``path`` is left exactly as it was, so a failed write never
+    erases a previous export or leaves a partial one that looks complete.
+
+    A symlink is followed first, so the file it points to is replaced and the link
+    keeps pointing at it -- what writing through the link would have done. Renaming
+    onto the link itself would swap it for a plain file and leave its target stale.
+
+    The temporary file takes the extension of ``path`` as requested, not of the file a
+    link resolves to, since some writers choose the format from it and the requested
+    name is the format the caller asked for.
+    """
+    requested = Path(path)
+    target = requested.resolve()
+    temp = prepare_private_file(
+        target.with_name(f".{target.stem}.{secrets.token_hex(4)}.tmp{requested.suffix}")
+    )
+    try:
+        yield temp
+        os.replace(temp, target)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+
+
+def read_json_file(path: str) -> dict:
+    """Read and parse a JSON file, or emit an error."""
+    if path == "-":
+        try:
+            return json.loads(sys.stdin.read())
+        except json.JSONDecodeError as e:
+            error(
+                "INVALID_JSON",
+                f"Failed to parse JSON from stdin: {e}",
+                suggestion="Pipe raw EDSL object JSON, not a status envelope.",
+                exit_code=EXIT_USAGE,
+            )
+    p = Path(path)
+    if not p.exists():
+        error(
+            "FILE_NOT_FOUND",
+            f"File not found: {path}",
+            suggestion="Check the file path.",
+            exit_code=EXIT_NOT_FOUND,
+        )
+    try:
+        return json.loads(p.read_text())
+    except json.JSONDecodeError as e:
+        error(
+            "INVALID_JSON",
+            f"Failed to parse JSON from {path}: {e}",
+            suggestion="Ensure the file contains valid JSON.",
+            exit_code=EXIT_USAGE,
+        )
+
+
+def read_package_manifest(path: Path) -> dict:
+    if path.is_dir():
+        manifest_path = path / "manifest.json"
+        if not manifest_path.exists():
+            error(
+                "INVALID_PACKAGE",
+                f"No manifest.json found in package: {path}",
+                exit_code=EXIT_USAGE,
+            )
+        return json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    with zipfile.ZipFile(path) as archive:
+        with archive.open("manifest.json") as manifest_file:
+            return json.loads(manifest_file.read().decode("utf-8"))
+
+
+def read_serialized_object(path: Path) -> dict:
+    if str(path) == "-":
+        return read_json_file("-")
+    if path.name.endswith(".json.gz"):
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            return json.load(f)
+    return read_json_file(str(path))
+
+
+GIT_OBJECT_MODULES = {
+    "Survey": "edsl.surveys",
+    "AgentList": "edsl.agents",
+    "Jobs": "edsl.jobs",
+    "Results": "edsl.results",
+    "Collection": "edsl.collections",
+    "ScenarioList": "edsl.scenarios",
+    "ModelList": "edsl.language_models",
+}
+
+
+def load_git_object(path: Path, *, sync_coop: bool = True):
+    import importlib
+
+    manifest = read_package_manifest(path)
+    class_name = manifest.get("edsl_class_name") or manifest.get("object_type")
+    module_name = GIT_OBJECT_MODULES.get(class_name)
+    if module_name:
+        object_class = getattr(importlib.import_module(module_name), class_name)
+        return object_class.git.load(path, sync_coop=sync_coop)
+    error(
+        "UNSUPPORTED_OBJECT",
+        f"Object package type does not support push: {class_name or 'unknown'}",
+        suggestion="Currently supported package types: Survey, AgentList, Jobs, Results, ScenarioList, ModelList, Collection. Prompts use JSON files instead.",
+        exit_code=EXIT_USAGE,
+    )
+
+
+def load_any_object(
+    target: str, expected_object_type: str | None = None, *, preview: bool = False
+):
+    if target == "-":
+        return load_openable_json(Path("-"), preview=preview)
+    path = Path(target)
+    if path.exists():
+        if path.is_dir() or path.suffix == ".ep":
+            return load_git_object(path, sync_coop=not preview)
+        return load_openable_json(path, preview=preview)
+
+    from edsl.coop import Coop
+
+    return Coop().pull(target, expected_object_type=expected_object_type)
+
+
+def load_openable_json(path: Path, *, preview: bool = False):
+    data = read_serialized_object(path)
+    class_name = data.get("edsl_class_name", "")
+    if class_name == "Survey":
+        from edsl.surveys import Survey
+
+        return Survey.from_dict(data)
+    if class_name == "AgentList":
+        from edsl.agents import AgentList
+
+        return AgentList.from_dict(data)
+    if class_name == "Jobs":
+        from edsl.jobs import Jobs
+
+        return Jobs.from_dict(data)
+    if class_name == "Results":
+        from edsl.results import Results
+
+        return Results.from_dict(data)
+    if class_name == "ScenarioList":
+        from edsl.scenarios import ScenarioList
+
+        return ScenarioList.from_dict(data)
+    if class_name == "ModelList":
+        from edsl.language_models import ModelList
+
+        return ModelList.from_dict(data)
+    if class_name == "Collection":
+        from edsl.collections import Collection
+
+        return Collection.from_dict(data)
+    if preview:
+        if class_name == "Agent":
+            from edsl.agents import Agent
+
+            return Agent.from_dict(data)
+        if class_name in ("Scenario", "FileStore"):
+            from edsl.scenarios import Scenario
+
+            return Scenario.from_dict(data)
+        if class_name == "QuestionBase":
+            from edsl.questions.question_base import QuestionBase
+
+            return QuestionBase.from_dict(data)
+        if "model" in data and "inference_service" in data and "parameters" in data:
+            from edsl.language_models.language_model import LanguageModel
+
+            return LanguageModel.from_dict(data)
+    if is_serialized_prompt(data):
+        from edsl.prompts import Prompt
+
+        return Prompt.from_dict(data)
+    error(
+        "UNSUPPORTED_OBJECT",
+        f"Unsupported or missing edsl_class_name in JSON: {class_name or 'unknown'}",
+        suggestion="Expected a serialized Survey, AgentList, Jobs, Results, ScenarioList, ModelList, Collection, or Prompt.",
+        exit_code=EXIT_USAGE,
+    )
+
+
+def markdown_page(obj, page, page_size, **question_options) -> str:
+    """Adapt Markdown pagination defaults and validation to the CLI error envelope."""
+    from edsl.utilities.object_markdown import MarkdownPageError, object_markdown
+
+    try:
+        return object_markdown(
+            obj,
+            page=1 if page is None else page,
+            page_size=10 if page_size is None else page_size,
+            **question_options,
+        )
+    except MarkdownPageError as exc:
+        error("USAGE_ERROR", str(exc), exit_code=EXIT_USAGE)
+
+
+def is_serialized_prompt(data) -> bool:
+    """Whether a dict is a serialized Prompt.
+
+    Standalone prompts carry ``edsl_class_name``. ``Prompt.save()`` writes the
+    older shape, which names the class only in ``class_name``. A dict that just
+    happens to have a ``text`` key is not a Prompt.
+    """
+    if not isinstance(data, dict):
+        return False
+    if "edsl_class_name" in data:
+        return data["edsl_class_name"] == "Prompt"
+    return data.get("class_name") == "Prompt" and isinstance(data.get("text"), str)
+
+
+def jsonable(value):
+    if isinstance(value, str):
+        # str subclasses such as Prompt have a __dict__ that would replace the text.
+        return str.__str__(value)
+    if isinstance(value, list):
+        return [jsonable(item) for item in value]
+    if isinstance(value, tuple):
+        return [jsonable(item) for item in value]
+    if hasattr(value, "items"):
+        return {key: jsonable(val) for key, val in value.items()}
+    if hasattr(value, "__dict__"):
+        return {
+            key: jsonable(val)
+            for key, val in value.__dict__.items()
+            if not key.startswith("_")
+        }
+    return value
+
+
+def save_results(results_obj, output_path: str) -> dict:
+    if output_path == "-":
+        _write_raw_object_json(results_obj)
+        return {
+            "path": "-",
+            "format": "json",
+            "object_type": "Results",
+            "pipeable": True,
+            "raw_output": True,
+        }
+    path = Path(output_path)
+    if path.suffix == ".ep":
+        info = results_obj.git.save(path)
+        return {
+            "path": info.get("path", str(path)),
+            "format": "ep",
+            "object_type": "Results",
+            "commit": info.get("commit"),
+        }
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(results_obj.to_dict(), indent=2, default=str),
+        encoding="utf-8",
+    )
+    return {"path": str(path), "format": "json", "object_type": "Results"}
+
+
+def save_edsl_object(obj, output_path: str, object_type: str | None = None) -> dict:
+    class_name = object_type or type(obj).__name__
+    if output_path == "-":
+        _write_raw_object_json(obj)
+        return {
+            "path": "-",
+            "format": "json",
+            "object_type": class_name,
+            "pipeable": True,
+            "raw_output": True,
+        }
+
+    path = Path(output_path)
+    if path.suffix == ".ep" and not hasattr(obj, "git"):
+        error(
+            "UNSUPPORTED_OBJECT",
+            f"{class_name} cannot be saved as a .ep package.",
+            suggestion=f"Save the {class_name} as .json or .json.gz instead.",
+            exit_code=EXIT_USAGE,
+        )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.suffix == ".ep":
+        info = obj.git.save(path)
+        return {
+            "path": info.get("path", str(path)),
+            "format": "ep",
+            "object_type": class_name,
+            "commit": info.get("commit"),
+        }
+
+    if hasattr(obj, "save") and path.suffix in ("", ".gz"):
+        saved = obj.save(str(path))
+        return {
+            "path": str(saved) if saved else str(path),
+            "format": "serialized",
+            "object_type": class_name,
+        }
+
+    path.write_text(
+        json.dumps(obj.to_dict(), indent=2, default=str),
+        encoding="utf-8",
+    )
+    return {"path": str(path), "format": "json", "object_type": class_name}
+
+
+def raw_output_written(saved: Optional[dict]) -> bool:
+    return bool(saved and saved.get("raw_output"))
+
+
+def _write_raw_object_json(obj) -> None:
+    json.dump(obj.to_dict(), sys.stdout, indent=2, default=str)
+    sys.stdout.write("\n")
+
+
+def load_results_object(file_path: str):
+    from edsl.results import Results
+
+    if file_path == "-":
+        data = read_json_file("-")
+        return Results.from_dict(data)
+    path = Path(file_path)
+    if path.is_dir() or path.suffix == ".ep":
+        return Results.git.load(path)
+    if path.name.endswith(".json.gz"):
+        data = read_serialized_object(path)
+    else:
+        data = read_json_file(file_path)
+    return Results.from_dict(data)

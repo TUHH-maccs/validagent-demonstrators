@@ -1,0 +1,13 @@
+{
+  "folders": [
+    { "name": "main", "path": "." },
+    { "name": "edsl", "path": "edsl" },
+    { "name": "sotopia", "path": "sotopia" },
+    { "name": "concordia", "path": "concordia" }
+  ],
+  "settings": {
+    "files.exclude": { "**/__pycache__": true, "_import": true },
+    "search.exclude": { "**/.venv/**": true },
+    "python.terminal.activateEnvironment": true
+  }
+}

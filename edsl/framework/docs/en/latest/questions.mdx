@@ -1,0 +1,367 @@
+---
+title: "Questions"
+description: "Choose a response format, construct a question, and validate its inputs."
+---
+
+import QuestionsExample from '/snippets/examples/questions.mdx';
+
+A question defines what is asked and the expected answer format. Choose the format before writing the prompt so responses can be compared and analyzed consistently.
+
+For data labeling, a question's answer becomes a label: “What topic does this passage discuss?” can return a category, while “Extract the dates and organizations” can return named fields. Put the passages or documents in [scenarios](/en/latest/scenarios) to reuse the same questions across your material. [Label data with survey questions](/en/latest/guides/data_labeling) shows how to use an existing codebook or develop labels through exploratory questions first.
+
+<span id="question-type-classes" />
+
+## Choose a question type
+
+| Type | Use when you need | Answer shape and constraints |
+| --- | --- | --- |
+| `free_text` | An explanation or quotation | String; correctness still needs evaluation. |
+| `edit` | A respondent revises supplied text | Final revised text as a string; Humanize shows inserted and deleted spans. |
+| `email`, `url` | A contact email or web address | Validated email address or absolute URL. |
+| `multiple_choice`, `yes_no` | One category or decision | One permitted option. |
+| `checkbox`, `top_k` | Several categories | List of permitted options; set selection bounds. |
+| `linear_scale`, `likert_five` | An ordered rating | One configured scale value. |
+| `numerical` | A count or measurement | Number; optionally set minimum and maximum. |
+| `rank` | An ordering | Ordered list of options with a configured selection count. |
+| `list` | Open-ended items | List; optionally limit its length. |
+| `extract` | Fields extracted from supplied material | Dictionary following an answer template. |
+| `dict` | Named fields with declared types | Dictionary with configured keys and value types. |
+| `detect_ai` | Pangram analysis of supplied text | Full Pangram JSON object, available to later questions and survey rules. |
+| `matrix` | Ratings for several items | Mapping from each item to an allowed option. |
+| `interview` | A guided interview | Structured transcript; see [Human interviews](/en/latest/guides/human_interviews). |
+
+These are common choices. The [type details below](#question-type-details) explain their parameters and include examples. Use `ep schema list` and `ep schema show --question_type TYPE` to inspect required parameters.
+
+`QuestionEmail` accepts a valid address directly or recovers the first valid address embedded in a reply, such as `mailto:ann@example.com` or `You can reach me at ann@example.com.`. Validation follows `EmailStr` normalization: the domain is lowercased, and a display name such as `Ann <ann@example.com>` is not retained.
+
+## Construct questions
+
+The example asks for three complementary measures of a message: a clarity category, an explanation, and a numerical score. It constructs the questions and survey without generating answers. A scenario supplies the message text when the survey runs.
+
+<QuestionsExample />
+
+The answers will be a category, a string, and a number from 0 to 10. Validation checks response structure and configured constraints; it does not establish whether an answer is true or a classification is correct. Invalid model answers can lead to retries or interview errors, which should be inspected with the results.
+
+## Names, inputs, and instructions
+
+Use unique `question_name` values within a survey; a question named `clarity` produces the column `answer.clarity`. The name identifies the variable in your analysis, while `question_text` contains the wording to answer. Put varying source material in [Scenarios](/en/latest/scenarios), respondent traits in [Agents](/en/latest/agents), and answer dependencies in [Surveys](/en/latest/surveys).
+
+Use `question_text` for the research question and `answering_instructions` for how to answer it. Inspect the generated [Prompts](/en/latest/prompts) before changing formatting instructions supplied by the question type.
+
+<span id="questionbase-class" />
+
+## Run a question
+
+Questions can run individually or as part of a survey. Follow the [Run your first survey](/en/latest/starter_tutorial) tutorial for an executable local example and model setup.
+
+### Detect AI with Pangram
+
+`QuestionDetectAI` (also exported as `DetectAI`) sends text to Pangram and stores
+the full response as a dictionary in `answer`. It can analyze scenario text or
+an earlier question's answer:
+
+```python
+from edsl import DetectAI
+
+detection = DetectAI("detection", question_text="{{ essay.answer }}")
+```
+
+Follow-on templates can use `{{ detection.answer.fraction_ai }}` or
+`{{ detection.answer | tojson }}`. Skip rules can access the answer dictionary
+with expressions such as `{{ detection.answer }}['fraction_ai'] < 0.5`.
+
+See [Detect AI with Pangram](/en/latest/guides/detect_ai) for SDK and key setup,
+complete piping and skip-rule examples, serialization, and execution details.
+
+## Common methods
+
+| Call | Arguments and result |
+| --- | --- |
+| `Question(type_name, question_name=..., question_text=..., ...)` | Construct a question of the named type with its specific parameters. You can also use classes such as `QuestionFreeText` directly. |
+| `question.to_survey()` | Return a one-question Survey. |
+| `question.by(scenarios).by(model)` | Return a Jobs object configured to ask the question for those inputs. |
+| `question.loop(scenarios)` | Return separate question objects with scenario values substituted and names adjusted. |
+| `question.to_dict()` | Return the serialized question definition, including its type and parameters. |
+| `question.from_dict(data)` | Reconstruct a question from its serialized dictionary. |
+| `Question.list_question_types()` | List the types supported by the installed EDSL version. |
+| `Question.example(type_name)` | Construct a local example of the named type without running it. |
+
+For example, inspect a multiple-choice question's definition:
+
+```python
+from edsl import Question
+
+question = Question(
+    "multiple_choice",
+    question_name="clarity",
+    question_text="How clear is this message?",
+    question_options=["Clear", "Unclear", "Unsure"],
+)
+question.to_dict()
+# In a script: print(question.to_dict())
+```
+
+## Preview and vary a question
+
+Use `render()` to substitute known values without calling a model. It returns a new question:
+
+```python
+from edsl import QuestionFreeText
+
+template = QuestionFreeText(
+    question_name="feedback",
+    question_text="What would improve {{ scenario.product }}?",
+)
+preview = template.render({"product": "the search tool"})
+preview.question_text
+# For the assembled model instructions: template.prompt_preview(scenario={"product": "the search tool"})
+```
+
+`question.copy()` makes an independent copy. For questions with a fixed list of options, `question.draw(random_seed=42)` returns a copy with shuffled options; `pin_options=["Other"]` keeps those options in their original positions. `question.option_permutations()` returns every ordering as separately named questions, so its size grows factorially with the number of options.
+
+Use `question.add_question(other_question)` to build a Survey, or `question.to_jobs()` to prepare a job directly. `question.run(...)` is a one-question shortcut for execution; `await question.run_async(...)` is available in asynchronous Python. Both accept run options described under [Jobs](/en/latest/jobs#execution-options).
+
+## Question type details
+
+Most types share `question_name` and `question_text`. The table lists additional parameters for common response formats. Constructing these questions makes no model calls.
+
+| Type | Parameters to set | Response |
+| --- | --- | --- |
+| `free_text` | No additional required fields. | A string. |
+| `edit` | `text_to_edit`: the starting text (may use EDSL piping or scenario templates). | The revised text as a string. |
+| `multiple_choice` | `question_options`: allowed choices. | One choice. |
+| `yes_no` | Built-in Yes/No options. | One of the built-in choices. |
+| `checkbox` | `question_options`; optional `min_selections` and `max_selections`. | A list of choices within the bounds. |
+| `checkbox_matrix` | `question_items`, `question_options`; optional per-row `min_selections` and `max_selections`. | A mapping from each row to its list of selected choices. |
+| `top_k` | `question_options`; set `min_selections` and `max_selections` to the same positive count. | A list with exactly that many choices. |
+| `linear_scale` | `question_options`: consecutive integers; optional `option_labels`. | One scale value. |
+| `likert_five` | Built-in five-point agreement scale. | One agreement label. |
+| `numerical` | Optional `min_value` and `max_value`. | A number within any specified bounds. |
+| `date` | Optional inclusive `min_date` and `max_date` in `YYYY-MM-DD` format. | An ISO calendar date string. |
+| `date_time` | Optional inclusive timezone-aware `min_datetime` and `max_datetime`. | An ISO 8601 datetime string with an offset. |
+| `numerical_range` | Optional `min_value` and `max_value` bounds for both endpoints. | An object with numeric `min` and `max` endpoints. |
+| `rank` | `question_options`; optional `num_selections`. | An ordered list of choices. |
+| `list` | Optional `max_list_items`. | A list of open-ended items. |
+| `extract` | `answer_template`: keys and example values. | A dictionary with the requested fields. |
+| `dict` | `answer_keys`, with optional `value_types` and `value_descriptions`. | A dictionary with named, typed values. |
+| `matrix` | `question_items`, `question_options`, and optional `option_labels`. | A mapping from each item to a rating. |
+| `distribution` | `question_options` and optional `tolerance`. | A probability for each option, summing to one within the tolerance. |
+
+For option-based types that support `use_code`, setting it to `True` asks for option indices; setting it to `False` asks for option values. The examples below use values explicitly where needed.
+
+On a `checkbox`, `min_selections` and `max_selections` enforce how many
+options a respondent may choose. With `permissive=True`, the respondent may
+choose fewer or more from the listed options. Saving and reopening a survey
+retains this setting for each question. `ep surveys questions survey.ep` shows
+the flag alongside the saved selection limits.
+
+Use `checkbox_matrix` when respondents may select multiple options independently in each row:
+
+```python
+from edsl import QuestionCheckboxMatrix
+
+q = QuestionCheckboxMatrix(
+    question_name="weekly_activities",
+    question_text="Which activities do you do on each day?",
+    question_items=["Monday", "Tuesday", "Wednesday"],
+    question_options=["Exercise", "Cooking", "Reading"],
+    min_selections=0,
+    max_selections=2,
+    option_labels={"Exercise": "Workout or sport"},
+)
+```
+
+The answer maps each row label to a list, for example `{"Monday": ["Exercise", "Reading"], "Tuesday": [], "Wednesday": ["Cooking"]}`. The bounds apply independently to every row. By default, every declared row must be present and all selections must be declared options.
+
+Date and datetime answers use explicit machine-readable formats. A `date_time`
+answer must include its timezone offset; a naive datetime is rejected. A
+`numerical_range` answer is an inclusive interval, and its lower endpoint cannot
+exceed its upper endpoint.
+
+```python
+from edsl import QuestionDate, QuestionDateTime, QuestionNumericalRange
+
+start_date = QuestionDate(
+    question_name="start_date",
+    question_text="What date should the project begin?",
+    min_date="2026-01-01",
+    max_date="2026-12-31",
+)
+appointment = QuestionDateTime(
+    question_name="appointment_time",
+    question_text="When should the appointment begin? Include the timezone.",
+    min_datetime="2026-05-20T09:00:00-04:00",
+    max_datetime="2026-05-20T17:00:00-04:00",
+)
+acceptable_price = QuestionNumericalRange(
+    question_name="acceptable_price",
+    question_text="What price range would you consider acceptable?",
+    min_value=0,
+    max_value=1000,
+)
+```
+
+The date answer is a string such as `"2026-05-20"`; the datetime answer is a
+timezone-aware string such as `"2026-05-20T14:30:00-04:00"`; and the numerical
+range answer is shaped like `{"min": 25, "max": 60}`.
+
+<AccordionGroup>
+<Accordion title="Select several options or rank them">
+
+```python
+from edsl import Question
+
+features = ["Search", "Export", "Sharing"]
+selected = Question(
+    "checkbox", question_name="features",
+    question_text="Which features do you use?",
+    question_options=features, min_selections=1, max_selections=3,
+    use_code=False,
+)
+priorities = Question(
+    "rank", question_name="priorities",
+    question_text="Rank your two highest priorities, most important first.",
+    question_options=features, num_selections=2, use_code=False,
+)
+```
+
+`checkbox` records a selection; `rank` preserves the requested ordering. Use `top_k` when you need a fixed selection count without ranking.
+
+</Accordion>
+<Accordion title="Collect ratings or measurements">
+
+```python
+from edsl import Question
+
+rating = Question(
+    "linear_scale", question_name="ease",
+    question_text="How easy was this task?",
+    question_options=[1, 2, 3, 4, 5],
+    option_labels={1: "Very difficult", 5: "Very easy"},
+)
+minutes = Question(
+    "numerical", question_name="minutes",
+    question_text="How many minutes did the task take?",
+    min_value=0, max_value=120,
+)
+```
+
+The rating must be one of the configured scale values. The measurement can be any number within its bounds.
+
+</Accordion>
+<Accordion title="Extract structured fields">
+
+```python
+from edsl import Question
+
+details = Question(
+    "extract", question_name="details",
+    question_text="Extract the product and issue from: {{ scenario.feedback }}",
+    answer_template={"product": "product name", "issue": "reported issue"},
+)
+summary = Question(
+    "dict", question_name="summary",
+    question_text="Summarize: {{ scenario.feedback }}",
+    answer_keys=["issue", "urgent"],
+    value_types=["str", "bool"],
+    value_descriptions=["The reported issue", "Whether it requires urgent attention"],
+)
+```
+
+Supply `feedback` through a Scenario when running these questions. Use `dict` when you need to declare value types explicitly. Neither format establishes the factual accuracy of an extracted value.
+
+</Accordion>
+<Accordion title="Rate several items together">
+
+```python
+from edsl import Question
+
+ratings = Question(
+    "matrix", question_name="feature_ratings",
+    question_text="Rate your satisfaction with each feature.",
+    question_items=["Search", "Export", "Sharing"],
+    question_options=[1, 2, 3, 4, 5],
+    option_labels={1: "Very dissatisfied", 5: "Very satisfied"},
+)
+```
+
+The response contains one configured rating per item. Use separate questions if the items need different scales or survey logic.
+
+</Accordion>
+</AccordionGroup>
+
+## Additional types
+
+EDSL also includes specialized types for Other responses (`multiple_choice_with_other`, `checkbox_with_other`), long choice lists (`dropdown`), structured validation (`pydantic`), and formats such as `markdown` and `url`. Inspect an example and its fields before adapting it:
+
+```python
+from edsl import Question
+
+example = Question.example("multiple_choice_with_other")
+example.to_dict()
+# In a script: print(example.to_dict())
+# Question.list_question_types() lists all types in your installed version.
+```
+
+For a machine-readable schema, use `ep schema show --question_type multiple_choice_with_other`.
+
+Choose a specialized type for the behavior you need:
+
+| Type | Purpose and configuration |
+| --- | --- |
+| `multiple_choice_with_other`, `checkbox_with_other` | Allow supplied choices and custom Other responses. Set `question_options` and optionally `other_option_text`; the checkbox type also supports selection bounds. |
+| `dropdown` | Search a large option set. Supply `question_options`, optionally `question_options_details`, and `top_k` to bound the retrieved choices. |
+| `pydantic` | Validate a structured answer against a Pydantic class supplied as `pydantic_model`. |
+| `markdown`, `url` | Collect Markdown text or a valid absolute URL. URL validation does not establish whether the destination exists or supports a claim. |
+| `compute` | Render a template and record its value without an LLM call; useful for deterministic calculated fields. |
+| `functional` | Run a supplied Python `func(scenario, agent_traits)` to produce the answer. Preserve the function with the study. |
+| `random` | Generate a pseudo-random number between 0 and 1 without asking a model. |
+| `thinking` | Send question text directly to a specified `model` and optional `system_prompt`, and record the response. |
+| `demand` | Collect quantities demanded at the supplied `prices`. |
+| `edit` | Ask a respondent or model to revise supplied `text_to_edit`; Humanize presents a direct editor with tracked changes. |
+| `edsl_object` | Collect an EDSL object representation with a specified `expected_object_type`, such as `"ScenarioList"`. Useful for workflows accepting EDSL objects as inputs. |
+| `file_upload` | Collect a respondent's file; see [file upload responses](/en/latest/humanize#working-with-file-upload-responses) for retrieving FileStore objects. |
+| `image_generation` | Return a generated image FileStore. Set its image `model`, `service_name`, and `generation_parameters`; these are separate from the language model used by other questions. See [image generation](/en/latest/filestore#generate-image-inputs). |
+| `diagram` | Generate a Graphviz DOT diagram and return a FileStore. Set `output_format` and `engine`; rendering requires Graphviz. |
+| `interview` | Conduct a guided human interview; see [Human interviews](/en/latest/guides/human_interviews). |
+| `group_discussion` | Simulate discussion among configured `participants`, with `max_rounds`, `turn_order`, and optional decision settings. Several participant turns can incur model costs. |
+| `survey_message` | Display a routable message without asking for an answer; see [Survey messages](/en/latest/survey_messages). |
+
+For example, define a text-edit question:
+
+```python
+from edsl import QuestionEdit
+
+question = QuestionEdit(
+    question_name="revise_copy",
+    question_text="Make this clearer while preserving its meaning.",
+    text_to_edit="The report was made by the team and it has many details.",
+)
+```
+
+The EDSL answer is the complete revised text. In Humanize, respondents edit the
+text directly; inserted and deleted spans appear as tracked changes in a live
+preview. Scenario templates and prior-answer piping can supply `text_to_edit`.
+
+You can also define structured answers and deterministic calculations:
+
+```python
+from pydantic import BaseModel
+from edsl import Question
+
+class FeedbackCode(BaseModel):
+    issue: str
+    urgent: bool
+
+coding = Question(
+    "pydantic", question_name="coding",
+    question_text="Code this feedback: {{ scenario.feedback }}",
+    pydantic_model=FeedbackCode,
+)
+double_score = Question(
+    "compute", question_name="double_score",
+    question_text="{{ scenario.score * 2 }}",
+)
+```
+
+Construction makes no model calls. `coding` requires model execution to generate an answer; `double_score` computes its answer from a scenario's `score` when run. Validate specialized workflows with representative inputs before using them in a study.

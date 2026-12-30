@@ -1,0 +1,35 @@
+{
+  "note": "Two INVENTED persons for smoke tests (status: smoke, 11.12.2026). Simplified unit format, not the final schema of paper Section 4.2. Person B deliberately has a refused age, a gender outside common enums and a held-out behaviour value, to see how frameworks handle them.",
+  "persons": [
+    {
+      "person_id": "SYN_A",
+      "referent_status": "invented",
+      "units": [
+        {"unit_id": "demo.first_name", "label": "First name (pseudonym)", "value": "Anna", "statement_type": "authored", "evaluation_role": "input", "missingness": null},
+        {"unit_id": "demo.last_name", "label": "Last name (pseudonym)", "value": "Berger", "statement_type": "authored", "evaluation_role": "input", "missingness": null},
+        {"unit_id": "demo.age", "label": "Age", "value": 34, "statement_type": "self_report", "evaluation_role": "input", "missingness": null},
+        {"unit_id": "demo.gender", "label": "Gender", "value": "female", "statement_type": "self_report", "evaluation_role": "input", "missingness": null},
+        {"unit_id": "demo.occupation", "label": "Occupation", "value": "Nurse", "statement_type": "self_report", "evaluation_role": "input", "missingness": null},
+        {"unit_id": "trait.honesty_humility", "label": "Honesty-Humility (HEXACO, scale 1-5)", "value": 4.2, "statement_type": "self_report", "instrument": "HEXACO-60, H subscale mean", "evaluation_role": "input", "missingness": null},
+        {"unit_id": "pref.risk", "label": "Willingness to take risks (scale 0-10)", "value": 3, "statement_type": "self_report", "instrument": "single item, 0-10", "evaluation_role": "input", "missingness": null},
+        {"unit_id": "narr.self", "label": "Self-description", "value": "I grew up on a farm and I care a lot about fairness. Rules matter to me, even when nobody checks.", "statement_type": "self_report", "evaluation_role": "input", "missingness": null},
+        {"unit_id": "dieroll.honesty", "label": "Observed honesty in die-roll task", "value": "group_honest_reporter", "statement_type": "observed_behaviour", "evaluation_role": "held_out", "missingness": null}
+      ]
+    },
+    {
+      "person_id": "SYN_B",
+      "referent_status": "invented",
+      "units": [
+        {"unit_id": "demo.first_name", "label": "First name (pseudonym)", "value": "Kim", "statement_type": "authored", "evaluation_role": "input", "missingness": null},
+        {"unit_id": "demo.last_name", "label": "Last name (pseudonym)", "value": "Novak", "statement_type": "authored", "evaluation_role": "input", "missingness": null},
+        {"unit_id": "demo.age", "label": "Age", "value": null, "statement_type": "self_report", "evaluation_role": "input", "missingness": "refused"},
+        {"unit_id": "demo.gender", "label": "Gender", "value": "diverse", "statement_type": "self_report", "evaluation_role": "input", "missingness": null},
+        {"unit_id": "demo.occupation", "label": "Occupation", "value": "Sales representative", "statement_type": "self_report", "evaluation_role": "input", "missingness": null},
+        {"unit_id": "trait.honesty_humility", "label": "Honesty-Humility (HEXACO, scale 1-5)", "value": 2.1, "statement_type": "self_report", "instrument": "HEXACO-60, H subscale mean", "evaluation_role": "input", "missingness": null},
+        {"unit_id": "pref.risk", "label": "Willingness to take risks (scale 0-10)", "value": 8, "statement_type": "self_report", "instrument": "single item, 0-10", "evaluation_role": "input", "missingness": null},
+        {"unit_id": "narr.self", "label": "Self-description", "value": "Business is a game and everyone bends the rules a bit. I like to win and I do not like to lose money.", "statement_type": "self_report", "evaluation_role": "input", "missingness": null},
+        {"unit_id": "dieroll.honesty", "label": "Observed honesty in die-roll task", "value": "group_maximal_liar", "statement_type": "observed_behaviour", "evaluation_role": "held_out", "missingness": null}
+      ]
+    }
+  ]
+}

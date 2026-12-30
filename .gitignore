@@ -1,0 +1,29 @@
+# environments
+.venv/
+__pycache__/
+*.pyc
+
+# build artefacts that installing writes into the framework folders
+*/framework/build/
+*/framework/dist/
+*.egg-info/
+
+# large framework file not needed (89 MB, see FRAMEWORKS.md)
+edsl/framework/docs/notebooks/nightmare_before_christmas_survey.ipynb
+
+# raw import archives (provenance in FRAMEWORKS.md)
+_import/
+
+# setup logs and run output
+setup/logs/
+runs/
+
+# development only, never in git: source data, notes, earlier versions, paper figure (see _dev/README.md)
+_dev/
+
+# never commit keys
+.env
+*.key
+
+# local secrets (API keys for tests), never commit
+_local/
